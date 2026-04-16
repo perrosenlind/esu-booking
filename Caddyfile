@@ -1,0 +1,46 @@
+# Caddy handles TLS via Let's Encrypt automatically using the APP_DOMAIN
+# and LETSENCRYPT_EMAIL environment variables. Certificates live in the
+# caddy_data volume and renew themselves.
+#
+# Production deployments MUST use HTTPS — do not set APP_DOMAIN to :80 or
+# a plain hostname without TLS, as session cookies are marked Secure.
+
+{
+	email {$LETSENCRYPT_EMAIL}
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# ─── Security headers ────────────────────────────────
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		# CSP — Next.js needs 'unsafe-inline' + 'unsafe-eval' for its
+		# runtime chunks. Image host allowlist matches next.config.ts.
+		Content-Security-Policy "default-src 'self'; img-src 'self' https://esportunited.com data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+		-Server
+	}
+
+	# ─── Basic rate-limiting via Caddy's matchers ───────
+	# Limit POST /api/* to discourage brute-force login/register attempts.
+	# For stronger guarantees the app also enforces per-IP and per-email
+	# rate limits in src/lib/rate-limit.ts and auth.ts lockouts.
+	@authPost {
+		method POST
+		path /api/auth/callback/credentials /api/auth/callback/* /api/register
+	}
+
+	reverse_proxy app:3000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+}

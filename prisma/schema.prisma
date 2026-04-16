@@ -1,0 +1,213 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───────────────────────────────────────────────
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum AssetCategory {
+  COMPUTER
+  CONSOLE
+  NETWORK
+  CAMERA
+  OTHER
+}
+
+enum AssetStatus {
+  AVAILABLE
+  MAINTENANCE
+  RETIRED
+}
+
+enum BookingStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum OptionType {
+  TEXT
+  BOOLEAN
+  NUMBER
+  SELECT
+}
+
+// ─── Models ──────────────────────────────────────────────
+
+model User {
+  id                   String    @id @default(cuid())
+  name                 String
+  email                String    @unique
+  passwordHash         String
+  role                 Role      @default(USER)
+  activeBookingsQuota  Int       @default(5) @map("active_bookings_quota")
+
+  // Brute-force protection.
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  bookings        Booking[]
+  categoryQuotas  UserCategoryQuota[]
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorId     String?  @map("actor_id")
+  action      String
+  subjectType String?  @map("subject_type")
+  subjectId   String?  @map("subject_id")
+  details     String?  // JSON-stringified extra context
+  ip          String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, createdAt(sort: Desc)], name: "audit_actor_idx")
+  @@index([createdAt(sort: Desc)], name: "audit_time_idx")
+  @@index([subjectType, subjectId, createdAt(sort: Desc)], name: "audit_subject_idx")
+  @@map("audit_logs")
+}
+
+model CategoryOption {
+  id            String        @id @default(cuid())
+  category      AssetCategory
+  label         String
+  type          OptionType    @default(TEXT)
+  required      Boolean       @default(false)
+  sortOrder     Int           @default(0) @map("sort_order")
+  selectChoices String?       @map("select_choices")
+  defaultValue  String?       @map("default_value")
+  helpText      String?       @map("help_text")
+  archived      Boolean       @default(false)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  values BookingOptionValue[]
+
+  @@index([category, archived, sortOrder], name: "category_options_listing_idx")
+  @@map("category_options")
+}
+
+model BookingOptionValue {
+  bookingId        String @map("booking_id")
+  categoryOptionId String @map("category_option_id")
+  value            String
+
+  booking        Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  categoryOption CategoryOption @relation(fields: [categoryOptionId], references: [id], onDelete: Restrict)
+
+  @@id([bookingId, categoryOptionId])
+  @@map("booking_option_values")
+}
+
+model CategorySetting {
+  category       AssetCategory @id
+  wizardEnabled  Boolean       @default(true) @map("wizard_enabled")
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@map("category_settings")
+}
+
+model UserCategoryQuota {
+  userId   String        @map("user_id")
+  category AssetCategory
+  quota    Int           @default(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+  @@map("user_category_quotas")
+}
+
+model Asset {
+  id            String        @id @default(cuid())
+  name          String
+  description   String?
+  category      AssetCategory
+  status        AssetStatus   @default(AVAILABLE)
+
+  // CMDB fields
+  serialNumber    String?       @unique @map("serial_number")
+  location        String?
+  notes           String?
+  wizardEligible  Boolean       @default(true) @map("wizard_eligible")
+
+  // Hardware specs (for COMPUTER category)
+  graphicsCard  String?       @map("graphics_card")
+  caseModel     String?       @map("case_model")
+  motherboard   String?
+  processor     String?
+  ram           String?
+  storage       String?
+  psu           String?
+
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  bookings           Booking[] @relation("BookingAsset")
+  confirmedBookings  Booking[] @relation("BookingConfirmedAsset")
+  shippedBookings    Booking[] @relation("BookingShippedAsset")
+  returnedBookings   Booking[] @relation("BookingReturnedAsset")
+
+  @@index([category, status], name: "assets_category_status_idx")
+  @@map("assets")
+}
+
+model Booking {
+  id        String        @id @default(cuid())
+  userId    String        @map("user_id")
+  assetId   String        @map("asset_id")
+  eventName String        @default("Unnamed booking") @map("event_name")
+  startDate DateTime      @map("start_date")
+  endDate   DateTime      @map("end_date")
+  status    BookingStatus @default(PENDING)
+
+  // Admin shipment sign-off — admin attests which actual unit was shipped.
+  shippedAt        DateTime? @map("shipped_at")
+  shippedAssetId   String?   @map("shipped_asset_id")
+  shippedByUserId  String?   @map("shipped_by_user_id")
+  shipmentNote     String?   @map("shipment_note")
+
+  // User delivery confirmation — user attests which actual unit they received.
+  confirmedAt       DateTime? @map("confirmed_at")
+  confirmedAssetId  String?   @map("confirmed_asset_id")
+  confirmationNote  String?   @map("confirmation_note")
+
+  // Admin return sign-off — admin attests which actual unit came back.
+  returnedAt       DateTime? @map("returned_at")
+  returnedAssetId  String?   @map("returned_asset_id")
+  returnedByUserId String?   @map("returned_by_user_id")
+  returnNote       String?   @map("return_note")
+
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+
+  user           User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  asset          Asset  @relation("BookingAsset", fields: [assetId], references: [id], onDelete: Cascade)
+  confirmedAsset Asset? @relation("BookingConfirmedAsset", fields: [confirmedAssetId], references: [id], onDelete: SetNull)
+  shippedAsset   Asset? @relation("BookingShippedAsset", fields: [shippedAssetId], references: [id], onDelete: SetNull)
+  returnedAsset  Asset? @relation("BookingReturnedAsset", fields: [returnedAssetId], references: [id], onDelete: SetNull)
+
+  optionValues BookingOptionValue[]
+
+  @@index([assetId, status, startDate, endDate], name: "bookings_availability_idx")
+  @@index([userId, status], name: "bookings_user_status_idx")
+  @@index([status, endDate], name: "bookings_status_end_idx")
+  @@map("bookings")
+}

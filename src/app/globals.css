@@ -2,25 +2,47 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #2B2B2B;
+  --esu-flame: #E04F10;
+  --esu-flame-hover: #c94510;
+  --esu-jet: #2B2B2B;
+  --esu-jet-light: #3d3d3d;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-flame: var(--esu-flame);
+  --color-flame-hover: var(--esu-flame-hover);
+  --color-jet: var(--esu-jet);
+  --color-jet-light: var(--esu-jet-light);
+  --font-sans: "Montserrat", sans-serif;
+  --font-heading: "Liberation Sans", "Montserrat", sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* Force light theme — the app is designed with flame/jet on white.
+   Without this, browsers with a dark OS theme render input text invisible
+   against our white modal/card backgrounds. */
+html {
+  color-scheme: light;
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: "Montserrat", sans-serif;
+}
+
+/* Make sure typed text and placeholders in form inputs are always
+   readable on white backgrounds, regardless of system theme. */
+input,
+select,
+textarea {
+  color: var(--esu-jet);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #9ca3af; /* gray-400 */
+  opacity: 1;
 }

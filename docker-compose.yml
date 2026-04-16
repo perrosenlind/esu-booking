@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: esu_booking
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # Inside Docker, the db service is reachable via its service name.
+      DATABASE_URL: "postgresql://postgres:postgres@db:5432/esu_booking?schema=public"
+      # Dev-only placeholder — safe because the dev container is never exposed
+      # publicly and session cookies aren't Secure when NEXTAUTH_URL is HTTP.
+      # Production uses a real random value from .env.production.
+      NEXTAUTH_SECRET: "dev-only-not-for-production-use-a-real-secret-in-prod"
+      NEXTAUTH_URL: "http://localhost:3000"
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    volumes:
+      # Source code bind-mount for hot reload
+      - .:/app
+      # Named volumes shadow the bind mount so host files don't clobber
+      # container-built artifacts — keeps installs and caches isolated.
+      - app_node_modules:/app/node_modules
+      - app_next_cache:/app/.next
+
+volumes:
+  pgdata:
+  app_node_modules:
+  app_next_cache:
